@@ -28,6 +28,7 @@ type source struct {
 	path  string
 	codec string // the audio codec, e.g. "aac" or "flac"
 	cover string // the cover's path: path itself when it's embedded, a cover.jpg beside it, or ""
+	list  bool   // path is an ffmpeg concat list of several source files, not a source file
 }
 
 // copyArgs makes episode n of total from src at out, tagged as a podcast.
@@ -37,6 +38,9 @@ type source struct {
 func copyArgs(src source, out string, ep episode, n, total int) (args []string) {
 	if ep.start > 0 {
 		args = append(args, "-ss", strconv.FormatFloat(ep.start, 'f', 3, 64))
+	}
+	if src.list {
+		args = append(args, "-f", "concat", "-safe", "0") // the list holds absolute paths
 	}
 	args = append(args, "-i", src.path)
 	switch src.cover {
@@ -73,8 +77,23 @@ func copyArgs(src source, out string, ep episode, n, total int) (args []string) 
 	)
 }
 
-// makeEpisode writes one episode via a .part file, renamed into place when complete
-func makeEpisode(ctx context.Context, src source, out string, ep episode, n, total int) (err error) {
+// makeEpisode writes one episode from srcs, joined in order when there are several,
+// via a .part file renamed into place when complete
+func makeEpisode(ctx context.Context, srcs []source, out string, ep episode, n, total int) (err error) {
+	src := srcs[0]
+	if len(srcs) > 1 {
+		var dir string
+		if dir, err = os.MkdirTemp("", "podcast-import-"); err != nil {
+			return err
+		}
+		defer func() { _ = os.RemoveAll(dir) }()
+		list := filepath.Join(dir, "list.txt")
+		if err = os.WriteFile(list, []byte(concatList(srcs)), 0o600); err != nil {
+			return err
+		}
+		// The cover still comes from the first source, as its own input if it was embedded
+		src = source{path: list, codec: srcs[0].codec, cover: srcs[0].cover, list: true}
+	}
 	part := out + ".part"
 	defer func() {
 		if err != nil {
@@ -116,4 +135,14 @@ func probeSource(ctx context.Context, path string) (src source, err error) {
 		}
 	}
 	return src, nil
+}
+
+// concatList is an ffmpeg concat list of srcs' paths, in order
+func concatList(srcs []source) (list string) {
+	var b strings.Builder
+	for _, s := range srcs {
+		fmt.Fprintf(&b, "file '%s'\n", strings.ReplaceAll(s.path, "'", `'\''`))
+	}
+	list = b.String()
+	return list
 }

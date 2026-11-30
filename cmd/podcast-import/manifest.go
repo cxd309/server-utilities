@@ -9,10 +9,12 @@ import (
 	"time"
 )
 
-// episode is one row of a manifest: one source file that becomes one podcast episode
+// episode is one podcast episode: a row of a manifest, or several rows joined (see joinRows)
 type episode struct {
-	source      string // relative to libraryRoot
-	show        string // the podcast, and its folder under podcastRoot
+	row         int      // where it starts in the manifest, counting the header as row 1
+	source      string   // relative to libraryRoot
+	more        []string // further sources, joined on after source in order
+	show        string   // the podcast, and its folder under podcastRoot
 	artist      string
 	title       string
 	releaseDate string // UTC, as iTunes wants it: "1978-03-08T12:00:00Z"
@@ -54,6 +56,7 @@ func readManifest(r io.Reader) (episodes []episode, err error) {
 			return strings.TrimSpace(row[col[name]])
 		}
 		ep := episode{
+			row:         i + 2,
 			source:      field("source"),
 			show:        field("show"),
 			artist:      field("artist"),
@@ -97,4 +100,23 @@ func cutFromRow(row []string, col map[string]int) (start, end float64, err error
 		return 0, 0, fmt.Errorf("start %g, end %g: %w", start, end, errBadCut)
 	}
 	return start, end, nil
+}
+
+// joinRows makes one episode of each run of consecutive rows with the same show and title,
+// for an episode spread over several CD tracks. The first row of a run gives the episode's
+// date and description, and its other rows' sources are joined on in order.
+// A joined row can't have a start or end, which only cut a single file
+func joinRows(rows []episode) (episodes []episode, err error) {
+	for _, r := range rows {
+		last := len(episodes) - 1
+		if last < 0 || episodes[last].show != r.show || episodes[last].title != r.title {
+			episodes = append(episodes, r)
+			continue
+		}
+		if r.start != 0 || r.end != 0 || episodes[last].start != 0 || episodes[last].end != 0 {
+			return nil, &rowError{Row: r.row, Err: errCutJoined}
+		}
+		episodes[last].more = append(episodes[last].more, r.source)
+	}
+	return episodes, nil
 }

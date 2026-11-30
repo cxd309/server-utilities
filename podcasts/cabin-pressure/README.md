@@ -28,8 +28,8 @@ ffmpeg's concat demuxer into ALAC, wrote the tags, and then set the podcast flag
 kind is Podcast without it, and ffmpeg can't write it. Existing episodes were
 skipped, so it could be re-run.
 
-`podcast-import` can't do this one: it makes one episode per file, and these episodes were
-each about nine CD tracks joined together.
+`podcast-import` couldn't do this one at the time, as each episode was about nine CD tracks
+joined together. It can now: give each track its own row, with the episode's show and title.
 
 ```sh
 go run ./one-off/cabin-pressure --dry-run   # the plan, as it was run

@@ -1,7 +1,7 @@
 // Command podcast-import turns audiobook-library files into podcast episodes, for radio series
 // that read better as a podcast than as an audiobook (one show, one episode per broadcast).
-// A manifest CSV lists the episodes, each from a source file or a stretch of one
-// (see readManifest for its columns).
+// A manifest CSV lists the episodes, each from a source file, a stretch of one, or several
+// joined, like CD tracks (see readManifest for its columns and joinRows for joining).
 // Each episode goes to /mnt/prudence/podcasts/<show>/NN Title.m4a: AAC is copied as it is,
 // FLAC becomes ALAC, the cover comes from the file or a cover.jpg beside it, and the file is
 // tagged and flagged as a podcast so iTunes takes it.
@@ -45,22 +45,32 @@ func run(ctx context.Context, manifest string, dryRun bool) (err error) {
 		return err
 	}
 	defer func() { _ = f.Close() }()
-	var episodes []episode
-	if episodes, err = readManifest(f); err != nil {
+	var rows, episodes []episode
+	if rows, err = readManifest(f); err != nil {
+		return err
+	}
+	if episodes, err = joinRows(rows); err != nil {
 		return err
 	}
 
 	// Probe everything first, so a typo in the manifest stops the run before anything is written
 	totals := make(map[string]int) // episodes per show
-	sources := make([]source, len(episodes))
+	sources := make([][]source, len(episodes))
 	for i, ep := range episodes {
 		totals[ep.show]++
-		var path string
-		if path, err = findFile(libraryRoot, ep.source); err != nil {
-			return &rowError{Row: i + 2, Err: err}
-		}
-		if sources[i], err = probeSource(ctx, path); err != nil {
-			return &rowError{Row: i + 2, Err: err}
+		for j, rel := range append([]string{ep.source}, ep.more...) {
+			var path string
+			var src source
+			if path, err = findFile(libraryRoot, rel); err != nil {
+				return &rowError{Row: ep.row + j, Err: err}
+			}
+			if src, err = probeSource(ctx, path); err != nil {
+				return &rowError{Row: ep.row + j, Err: err}
+			}
+			if j > 0 && src.codec != sources[i][0].codec {
+				return &rowError{Row: ep.row + j, Err: errMixedCodecs}
+			}
+			sources[i] = append(sources[i], src)
 		}
 	}
 
@@ -74,7 +84,11 @@ func run(ctx context.Context, manifest string, dryRun bool) (err error) {
 			fmt.Printf("skip  %s/%s (already there)\n", ep.show, filepath.Base(out))
 			continue
 		}
-		fmt.Printf("%s/%s  ← %s (%s), dated %s\n", ep.show, filepath.Base(out), ep.source, sources[i].codec, ep.releaseDate)
+		from := ep.source
+		if len(ep.more) > 0 {
+			from = fmt.Sprintf("%s and %d more joined", ep.source, len(ep.more))
+		}
+		fmt.Printf("%s/%s  ← %s (%s), dated %s\n", ep.show, filepath.Base(out), from, sources[i][0].codec, ep.releaseDate)
 		if dryRun {
 			continue
 		}

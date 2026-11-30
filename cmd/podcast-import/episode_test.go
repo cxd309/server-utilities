@@ -78,7 +78,7 @@ func TestMakeEpisodeCut(t *testing.T) {
 
 	out := filepath.Join(dir, "02 Two.m4a")
 	ep := episode{title: "Two", show: "S", artist: "A", releaseDate: "2018-03-15T18:30:00Z", start: 2, end: 4}
-	err = makeEpisode(ctx, src, out, ep, 2, 3)
+	err = makeEpisode(ctx, []source{src}, out, ep, 2, 3)
 	if errors.Is(err, podcast.ErrNoMutagen) || errors.Is(err, podcast.ErrNoPython) {
 		t.Skip("mutagen not installed")
 	}
@@ -108,7 +108,7 @@ func TestMakeEpisode(t *testing.T) {
 
 	out := filepath.Join(dir, "01 Track.m4a")
 	ep := episode{title: "Track", show: "Show", artist: "Artist", releaseDate: "1981-03-08T12:00:00Z"}
-	err = makeEpisode(ctx, src, out, ep, 1, 1)
+	err = makeEpisode(ctx, []source{src}, out, ep, 1, 1)
 	if errors.Is(err, podcast.ErrNoMutagen) || errors.Is(err, podcast.ErrNoPython) {
 		t.Skip("mutagen not installed")
 	}
@@ -124,4 +124,57 @@ func TestMakeEpisode(t *testing.T) {
 		hasCover = hasCover || s.CodecType == "video"
 	}
 	assert.True(t, hasCover)
+}
+
+func TestConcatList(t *testing.T) {
+	list := concatList([]source{{path: "/a/1-01 One.flac"}, {path: "/a/1-02 Bilbo's Lullaby.flac"}})
+	assert.Equal(t, "file '/a/1-01 One.flac'\nfile '/a/1-02 Bilbo'\\''s Lullaby.flac'\n", list)
+}
+
+func TestCopyArgsJoined(t *testing.T) {
+	src := source{path: "/tmp/list.txt", codec: "flac", cover: "/a/1-01.flac", list: true}
+	args := strings.Join(copyArgs(src, "out.m4a", episode{title: "T"}, 1, 8), " ")
+	assert.True(t, strings.HasPrefix(args, "-f concat -safe 0 -i /tmp/list.txt -i /a/1-01.flac -map 0:a:0 -map 1:v:0"), args)
+	assert.Contains(t, args, "-c:a alac")
+}
+
+func TestMakeEpisodeJoined(t *testing.T) {
+	if _, err := exec.LookPath("ffmpeg"); err != nil {
+		t.Skip("ffmpeg not installed")
+	}
+	ctx := context.Background()
+	dir := t.TempDir()
+	picture := filepath.Join(dir, "picture.jpg")
+	require.NoError(t, ffmpeg.Run(ctx, "-f", "lavfi", "-i", "color=c=red:s=64x64", "-frames:v", "1", picture))
+
+	// Two CD tracks with the cover embedded, as Picard leaves them, one with an apostrophe
+	var srcs []source
+	for _, name := range []string{"1-01 One.flac", "1-02 Bilbo's Two.flac"} {
+		in := filepath.Join(dir, name)
+		require.NoError(t, ffmpeg.Run(ctx, "-f", "lavfi", "-i", "sine=duration=2:sample_rate=44100", "-i", picture,
+			"-map", "0:a", "-map", "1:v", "-c:a", "flac", "-c:v", "copy", "-disposition:v", "attached_pic", in))
+		src, err := probeSource(ctx, in)
+		require.NoError(t, err)
+		srcs = append(srcs, src)
+	}
+
+	out := filepath.Join(dir, "01 Joined.m4a")
+	ep := episode{title: "Joined", show: "S", artist: "A", releaseDate: "1968-09-29T18:00:00Z"}
+	err := makeEpisode(ctx, srcs, out, ep, 1, 8)
+	if errors.Is(err, podcast.ErrNoMutagen) || errors.Is(err, podcast.ErrNoPython) {
+		t.Skip("mutagen not installed")
+	}
+	require.NoError(t, err)
+
+	info, err := ffmpeg.Probe(ctx, out)
+	require.NoError(t, err)
+	assert.Equal(t, "alac", info.Streams[0].CodecName)
+	seconds, err := strconv.ParseFloat(info.Format.Duration, 64)
+	require.NoError(t, err)
+	assert.InDelta(t, 4.0, seconds, 0.05, "both tracks")
+	var hasCover bool
+	for _, s := range info.Streams {
+		hasCover = hasCover || s.CodecType == "video"
+	}
+	assert.True(t, hasCover, "the first track's cover")
 }

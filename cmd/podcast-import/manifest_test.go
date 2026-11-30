@@ -18,6 +18,7 @@ func TestReadManifest(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, episodes, 2)
 	assert.Equal(t, episode{
+		row:         2,
 		source:      "Douglas Adams/Primary/02 Fit the First.m4a",
 		show:        "The Show",
 		artist:      "Douglas Adams",
@@ -79,4 +80,35 @@ func TestReadManifestCuts(t *testing.T) {
 		var re *rowError
 		assert.ErrorAs(t, err, &re, bad)
 	}
+}
+
+func TestJoinRows(t *testing.T) {
+	csv := header +
+		"1-01.flac,The Hobbit,J.R.R. Tolkien,An Unexpected Party,1968-09-29T19:00:00+01:00,Episode 1\n" +
+		"1-02.flac,The Hobbit,J.R.R. Tolkien,An Unexpected Party,1968-09-29T19:00:00+01:00,Episode 1\n" +
+		"1-03.flac,The Hobbit,J.R.R. Tolkien,Out of the Frying-Pan into the Fire,1968-10-06T19:00:00+01:00,Episode 2\n" +
+		"1-04.flac,Other Show,J.R.R. Tolkien,Out of the Frying-Pan into the Fire,1968-10-06T19:00:00+01:00,\n"
+	rows, err := readManifest(strings.NewReader(csv))
+	require.NoError(t, err)
+	episodes, err := joinRows(rows)
+	require.NoError(t, err)
+	require.Len(t, episodes, 3, "same title in another show is another episode")
+	assert.Equal(t, "1-01.flac", episodes[0].source)
+	assert.Equal(t, []string{"1-02.flac"}, episodes[0].more)
+	assert.Equal(t, 2, episodes[0].row)
+	assert.Empty(t, episodes[1].more)
+	assert.Equal(t, 4, episodes[1].row)
+}
+
+func TestJoinRowsWithCut(t *testing.T) {
+	csv := "source,show,artist,title,release_date,description,start,end\n" +
+		"a.m4a,S,A,T,2018-03-08T18:30:00Z,,,100\n" +
+		"b.m4a,S,A,T,2018-03-08T18:30:00Z,,,\n"
+	rows, err := readManifest(strings.NewReader(csv))
+	require.NoError(t, err)
+	_, err = joinRows(rows)
+	assert.ErrorIs(t, err, errCutJoined)
+	var re *rowError
+	require.ErrorAs(t, err, &re)
+	assert.Equal(t, 3, re.Row)
 }
