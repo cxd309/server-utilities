@@ -1,5 +1,6 @@
 // Command ripcd rips a CD with whipper into an ingest folder,
 // optionally using the case's barcode to pick the exact MusicBrainz release.
+// Afterwards it takes the characters Windows can't show out of the names whipper wrote.
 package main
 
 import (
@@ -10,8 +11,8 @@ import (
 	"os"
 	"os/exec"
 	"os/signal"
+	"path/filepath"
 	"strings"
-	"syscall"
 
 	"github.com/cxd309/server-utilities/internal/discid"
 	"github.com/cxd309/server-utilities/internal/musicbrainz"
@@ -55,7 +56,7 @@ func run() error {
 		fmt.Printf("\ncd %s && %s\n", shellQuote(o.Ingest), shellJoin(argv))
 		return nil
 	}
-	return execWhipper(o.Ingest, argv)
+	return ripAndClean(o.Ingest, argv)
 }
 
 // chooseRelease looks up the barcode and returns the chosen release ID ("" = none).
@@ -104,21 +105,61 @@ func chooseRelease(ctx context.Context, o options, mb *musicbrainz.Client, in io
 	return rels[i].ID, nil
 }
 
-// execWhipper replaces this process with whipper, run from the ingest folder,
-// so whipper owns the terminal (prompts, Ctrl+C).
-func execWhipper(ingest string, argv []string) error {
-	if err := os.MkdirAll(ingest, 0o755); err != nil {
+// ripAndClean runs whipper from the ingest folder, then makes the names of the folders and
+// files it made safe for Windows (see makeWindowsSafe). Whipper shares the terminal, so its
+// prompts work and Ctrl+C reaches it. The names are cleaned even if whipper fails part way,
+// as --keep-going leaves what it could rip
+func ripAndClean(ingest string, argv []string) (err error) {
+	if err = os.MkdirAll(ingest, 0o755); err != nil {
 		return err
 	}
-	if err := os.Chdir(ingest); err != nil {
+	var before map[string]bool
+	if before, err = folders(ingest); err != nil {
 		return err
 	}
-	path, err := exec.LookPath(argv[0])
-	if err != nil {
-		return fmt.Errorf("whipper not found on PATH: %w", err)
-	}
+
+	cmd := exec.Command(argv[0], argv[1:]...)
+	cmd.Dir = ingest
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
 	fmt.Println()
-	return syscall.Exec(path, argv, os.Environ())
+	ripErr := cmd.Run()
+	if errors.Is(ripErr, exec.ErrNotFound) {
+		return fmt.Errorf("whipper not found on PATH: %w", ripErr)
+	}
+
+	var after map[string]bool
+	if after, err = folders(ingest); err != nil {
+		return errors.Join(ripErr, err)
+	}
+	var made []string // the top folders of what this rip made
+	for dir := range after {
+		if !before[dir] && before[filepath.Dir(dir)] {
+			made = append(made, dir)
+		}
+	}
+	var renamed [][2]string
+	renamed, err = makeWindowsSafe(made)
+	files := 0
+	for _, r := range renamed {
+		if info, statErr := os.Stat(r[1]); statErr == nil && info.IsDir() {
+			fmt.Printf("renamed for Windows: %s\n", relTo(ingest, r[1]))
+		} else {
+			files++
+		}
+	}
+	if files > 0 {
+		fmt.Printf("renamed %d file(s) for Windows\n", files)
+	}
+	return errors.Join(ripErr, err)
+}
+
+// relTo is path relative to root, for printing
+func relTo(root, path string) (rel string) {
+	var err error
+	if rel, err = filepath.Rel(root, path); err != nil {
+		return path
+	}
+	return rel
 }
 
 func shellJoin(args []string) string {
