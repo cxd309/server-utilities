@@ -36,7 +36,10 @@ func process(ctx context.Context, j job) (err error) {
 		if tags, err = readFLAC(j.src); err != nil {
 			return err
 		}
-		if err = encode(ctx, j.src, part, tags); err != nil {
+		if err = encode(ctx, j.src, part); err != nil {
+			return err
+		}
+		if err = writeID3(part, tags); err != nil {
 			return err
 		}
 	case kindCopy:

@@ -13,7 +13,7 @@ import (
 type kind int
 
 const (
-	kindEncode kind = iota // FLAC -> mp3
+	kindEncode kind = iota // FLAC -> mp3, encoded
 	kindCopy               // mp3 -> mp3 (copy)
 )
 
@@ -31,7 +31,7 @@ func (k kind) String() string {
 func (k kind) ext() (ext string) {
 	switch k {
 	case kindEncode:
-		return ".m4a"
+		return ".mp3"
 	case kindCopy:
 		return ".mp3"
 	}
@@ -81,7 +81,7 @@ func scan(src, dest string) (jobs []job, err error) {
 			return err
 		}
 		// Compare without the extension: song.flac and song.mp3 in the same
-		// folder would become song.m4a and song.mp3, the same track twice.
+		// folder would both become song.mp3, the same track twice.
 		stem := filepath.Join(dest, strings.TrimSuffix(rel, ext))
 		dst := stem + k.ext()
 

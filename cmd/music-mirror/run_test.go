@@ -17,14 +17,14 @@ func TestProcessEncode(t *testing.T) {
 	src := filepath.Join(dir, "lib", "song.flac")
 	require.NoError(t, os.MkdirAll(filepath.Dir(src), 0o755))
 	makeFLAC(t, src, "TITLE=Song", "ORIGINALDATE=1968")
-	dst := filepath.Join(dir, "mirror", "Artist", "Album", "song.m4a")
+	dst := filepath.Join(dir, "mirror", "Artist", "Album", "song.mp3")
 
 	require.NoError(t, process(context.Background(), job{src: src, dst: dst, kind: kindEncode}))
 
 	info, err := ffmpeg.Probe(context.Background(), dst)
 	require.NoError(t, err)
 	require.NotEmpty(t, info.Streams)
-	assert.Equal(t, "alac", info.Streams[0].CodecName)
+	assert.Equal(t, "mp3", info.Streams[0].CodecName)
 	assert.Equal(t, "Song", info.Format.Tags["title"])
 	assert.Equal(t, "1968", info.Format.Tags["date"])
 	assert.NoFileExists(t, dst+".part")
@@ -52,7 +52,7 @@ func TestProcessCopy(t *testing.T) {
 func TestProcessFailureCleansUp(t *testing.T) {
 	dir := t.TempDir()
 	touch(t, dir, "broken.flac") // empty, so tag reading fails
-	dst := filepath.Join(dir, "mirror", "broken.m4a")
+	dst := filepath.Join(dir, "mirror", "broken.mp3")
 
 	err := process(context.Background(), job{src: filepath.Join(dir, "broken.flac"), dst: dst, kind: kindEncode})
 
@@ -68,10 +68,10 @@ func TestProcessCancelled(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 
-	err := process(ctx, job{src: src, dst: filepath.Join(dir, "out.m4a"), kind: kindEncode})
+	err := process(ctx, job{src: src, dst: filepath.Join(dir, "out.mp3"), kind: kindEncode})
 
 	assert.ErrorIs(t, err, context.Canceled)
-	assert.NoFileExists(t, filepath.Join(dir, "out.m4a"))
+	assert.NoFileExists(t, filepath.Join(dir, "out.mp3"))
 }
 
 func TestRunJobs(t *testing.T) {
@@ -81,10 +81,10 @@ func TestRunJobs(t *testing.T) {
 	for _, name := range []string{"a", "b", "c", "d"} {
 		src := filepath.Join(dir, name+".flac")
 		makeFLAC(t, src)
-		jobs = append(jobs, job{src: src, dst: filepath.Join(dir, "mirror", name+".m4a"), kind: kindEncode})
+		jobs = append(jobs, job{src: src, dst: filepath.Join(dir, "mirror", name+".mp3"), kind: kindEncode})
 	}
 	touch(t, dir, "bad.flac")
-	jobs = append(jobs, job{src: filepath.Join(dir, "bad.flac"), dst: filepath.Join(dir, "mirror", "bad.m4a"), kind: kindEncode})
+	jobs = append(jobs, job{src: filepath.Join(dir, "bad.flac"), dst: filepath.Join(dir, "mirror", "bad.mp3"), kind: kindEncode})
 
 	var ok, failed int
 	runJobs(context.Background(), jobs, 3, func(j job, err error) {

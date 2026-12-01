@@ -70,7 +70,7 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	failed := 0
+	failed, skipped := 0, 0
 	if o.dryRun {
 		for _, j := range todo {
 			fmt.Printf("%-6s %s\n", j.kind, o.rel(j.dst))
@@ -82,6 +82,9 @@ func main() {
 			switch {
 			case errors.Is(err, context.Canceled):
 				// interrupted, reported once below
+			case errors.As(err, new(*notCDError)):
+				skipped++
+				fmt.Fprintf(os.Stderr, "[%d/%d] SKIPPED %s: %v\n", done, len(todo), o.rel(j.src), err)
 			case err != nil:
 				failed++
 				fmt.Fprintf(os.Stderr, "[%d/%d] FAILED %s: %v\n", done, len(todo), o.rel(j.src), err)
@@ -105,6 +108,9 @@ func main() {
 		}
 	}
 
+	if skipped > 0 {
+		fmt.Fprintf(os.Stderr, "%d FLAC(s) skipped as not CD quality, see above\n", skipped)
+	}
 	if failed > 0 {
 		fatalf("%d track(s) failed, see above", failed)
 	}

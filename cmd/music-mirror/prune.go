@@ -56,6 +56,7 @@ func prune(dest string, jobs []job, dryRun bool) (removed []string, err error) {
 
 // isOurs reports whether path looks like something music-mirror writes:
 // a finished mp3, or a temporary file from an interrupted run.
+// .m4a is from when FLAC became ALAC, so a rebuild clears those out
 func isOurs(path string) (ours bool) {
 	name := strings.ToLower(filepath.Base(path))
 	for _, suffix := range []string{".m4a", ".m4a.part", ".mp3", ".mp3.part", ".mp3.part-id3v2"} {

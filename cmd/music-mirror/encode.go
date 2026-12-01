@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"os/exec"
@@ -8,61 +9,44 @@ import (
 	"github.com/cxd309/server-utilities/internal/ffmpeg"
 )
 
-// checkFFmpeg confirms ffmpeg is installed. The ALAC encoder is built into
-// every ffmpeg, so unlike MP3 there's no optional library to check for.
+// errNoLame is returned when ffmpeg can't make MP3s
+var errNoLame = errors.New("ffmpeg was built without the libmp3lame encoder")
+
+// checkFFmpeg confirms ffmpeg is installed and has the LAME MP3 encoder,
+// which is an optional library, unlike ALAC's encoder
 func checkFFmpeg() (err error) {
-	if _, err = exec.LookPath("ffmpeg"); errors.Is(err, exec.ErrNotFound) {
-		return ffmpeg.ErrNotInstalled
-	}
-	return err
-}
-
-// metadataArgs turns tags into ffmpeg -metadata options. The ipod muxer
-// maps these names onto iTunes atoms (track -> trkn, compilation -> cpil, ...).
-func metadataArgs(tags trackTags) (args []string) {
-	add := func(key, value string) {
-		if value != "" {
-			args = append(args, "-metadata", key+"="+value)
+	var out []byte
+	if out, err = exec.Command("ffmpeg", "-hide_banner", "-encoders").Output(); err != nil {
+		if errors.Is(err, exec.ErrNotFound) {
+			return ffmpeg.ErrNotInstalled
 		}
+		return err
 	}
-	add("title", tags.Title)
-	add("artist", tags.Artist)
-	add("album", tags.Album)
-	add("album_artist", tags.AlbumArtist)
-	add("genre", tags.Genre)
-	add("composer", tags.Composer)
-	add("date", tags.Year)
-	add("track", tags.Track)
-	add("disc", tags.Disc)
-	if tags.Compilation {
-		add("compilation", "1")
+	if !bytes.Contains(out, []byte("libmp3lame")) {
+		return errNoLame
 	}
-	return args
+	return nil
 }
 
-// ffmpegArgs builds the command line that turns one FLAC into a tagged ALAC .m4a
-func ffmpegArgs(src, out string, tags trackTags) (args []string) {
-	args = []string{
+// ffmpegArgs builds the command line that turns one FLAC into an untagged MP3 at mp3Bitrate.
+// writeID3 adds the tags and cover afterwards, as it does for an MP3 from the library,
+// since ffmpeg writes the compilation flag where iTunes doesn't look
+func ffmpegArgs(src, out string) (args []string) {
+	return []string{
 		"-i", src,
-		"-map", "0:a:0", // the first audio stream...
-		"-map", "0:v:0?", // ...and the embedded cover, if there is one ("?": it's optional)
-		"-map_metadata", "-1", // copy no tags across; we write our own below
-		// Older iPods only play ALAC up to 16-bit/48 kHz, so bring anything
-		// bigger down to CD quality. A no-op for files that already are;
-		// dither only kicks in when reducing bit depth.
-		"-af", "aresample=osr=44100:osf=s16p:dither_method=triangular",
-		"-c:a", "alac",
-		"-c:v", "copy", // the cover is already a JPEG or PNG
-		"-disposition:v", "attached_pic", // store it as cover art, not as a video track
-	}
-	args = append(args, metadataArgs(tags)...)
-	return append(args,
-		"-f", "ipod", // out will end in .part, so name the format explicitly
+		"-map", "0:a:0", // the audio only
+		"-map_metadata", "-1", // copy no tags across
+		"-c:a", "libmp3lame",
+		"-b:a", mp3Bitrate,
+		"-compression_level", "2", // LAME -q 2: high quality at a sensible speed
+		"-id3v2_version", "0", // write no ID3 tag of our own...
+		"-write_id3v1", "0", // ...or an old-style v1 one
+		"-f", "mp3", // out will end in .part, so name the format explicitly
 		out,
-	)
+	}
 }
 
-// encode converts src to a tagged ALAC file at out
-func encode(ctx context.Context, src, out string, tags trackTags) (err error) {
-	return ffmpeg.Run(ctx, ffmpegArgs(src, out, tags)...)
+// encode converts src to an untagged MP3 at out
+func encode(ctx context.Context, src, out string) (err error) {
+	return ffmpeg.Run(ctx, ffmpegArgs(src, out)...)
 }
