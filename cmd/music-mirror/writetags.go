@@ -35,7 +35,10 @@ func writeID3(path string, tags trackTags) (err error) {
 	}
 	if tags.Cover != nil {
 		tag.AddAttachedPicture(id3v2.PictureFrame{
-			Encoding:    id3v2.EncodingUTF16,
+			// Latin-1, not UTF-16: the library ends an empty UTF-16 description with one byte
+			// too many, which other readers take as the start of the picture, and iTunes on
+			// Windows then shows no cover. With no description, the encoding doesn't matter
+			Encoding:    id3v2.EncodingISO,
 			MimeType:    tags.Cover.mime,
 			PictureType: id3v2.PTFrontCover,
 			Picture:     tags.Cover.data,

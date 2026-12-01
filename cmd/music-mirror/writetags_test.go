@@ -2,6 +2,7 @@ package main
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"testing"
 
@@ -75,4 +76,29 @@ func TestReadMP3PrimaryArtist(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "Fun", got.Artist)
 	assert.Equal(t, "We Are Young (feat. Janelle Monáe)", got.Title)
+}
+
+// TestWriteID3CoverOthersCanRead checks the cover with ffmpeg rather than our own reader,
+// which read back the extra byte the UTF-16 version wrote without noticing
+func TestWriteID3CoverOthersCanRead(t *testing.T) {
+	requireFFmpeg(t)
+	dir := t.TempDir()
+	jpg := filepath.Join(dir, "cover.jpg")
+	mp3 := filepath.Join(dir, "song.mp3")
+	makePlainMP3(t, mp3)
+	out, err := exec.Command("ffmpeg", "-nostdin", "-v", "error", "-y",
+		"-f", "lavfi", "-i", "color=c=red:s=64x64", "-frames:v", "1", jpg).CombinedOutput()
+	require.NoError(t, err, string(out))
+	want, err := os.ReadFile(jpg)
+	require.NoError(t, err)
+
+	require.NoError(t, writeID3(mp3, trackTags{Title: "Song", Cover: &cover{mime: "image/jpeg", data: want}}))
+
+	got := filepath.Join(dir, "got.jpg")
+	out, err = exec.Command("ffmpeg", "-nostdin", "-v", "error", "-y", "-i", mp3,
+		"-map", "0:v:0", "-c", "copy", "-frames:v", "1", "-update", "1", "-f", "image2", got).CombinedOutput()
+	require.NoError(t, err, string(out))
+	gotData, err := os.ReadFile(got)
+	require.NoError(t, err)
+	assert.Equal(t, want, gotData, "the picture byte for byte, with nothing extra in front")
 }
