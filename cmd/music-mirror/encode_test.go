@@ -121,3 +121,28 @@ func TestProcessEncodeTagsAndCover(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, want, got.Cover.data, "the FLAC's cover, byte for byte")
 }
+
+func TestProcessPrefersCoverJPG(t *testing.T) {
+	requireFFmpeg(t)
+	dir := t.TempDir()
+	embedded := filepath.Join(t.TempDir(), "embedded.jpg")
+	src := filepath.Join(dir, "tone.flac")
+	for _, args := range [][]string{
+		{"-f", "lavfi", "-i", "color=c=red:s=64x64", "-frames:v", "1", embedded},
+		{"-f", "lavfi", "-i", "color=c=blue:s=64x64", "-frames:v", "1", filepath.Join(dir, coverFile)},
+		{"-f", "lavfi", "-i", "sine=duration=1", "-i", embedded,
+			"-map", "0", "-map", "1", "-c:a", "flac", "-c:v", "copy", "-disposition:v", "attached_pic", src},
+	} {
+		out, err := exec.Command("ffmpeg", append([]string{"-nostdin", "-v", "error", "-y"}, args...)...).CombinedOutput()
+		require.NoError(t, err, string(out))
+	}
+
+	dst := filepath.Join(t.TempDir(), "tone.mp3")
+	require.NoError(t, process(context.Background(), job{src: src, dst: dst, kind: kindEncode}))
+	got, err := readMP3(dst)
+	require.NoError(t, err)
+	want, err := os.ReadFile(filepath.Join(dir, coverFile))
+	require.NoError(t, err)
+	require.NotNil(t, got.Cover)
+	assert.Equal(t, want, got.Cover.data, "the folder's cover.jpg, not the embedded picture")
+}

@@ -99,10 +99,10 @@ func scan(src, dest string) (jobs []job, err error) {
 	return jobs, nil
 }
 
-// upToDate reports whether j.dst exists and is at least as new as j.src,
-// meaning an earlier run already produced it
+// upToDate reports whether j.dst exists and is at least as new as j.src and its album's
+// cover.jpg, meaning an earlier run already produced it
 func upToDate(j job) (done bool, err error) {
-	var dstInfo, srcInfo fs.FileInfo
+	var dstInfo, srcInfo, coverInfo fs.FileInfo
 	if dstInfo, err = os.Stat(j.dst); errors.Is(err, fs.ErrNotExist) {
 		return false, nil
 	} else if err != nil {
@@ -111,5 +111,13 @@ func upToDate(j job) (done bool, err error) {
 	if srcInfo, err = os.Stat(j.src); err != nil {
 		return false, err
 	}
-	return !dstInfo.ModTime().Before(srcInfo.ModTime()), nil
+	if dstInfo.ModTime().Before(srcInfo.ModTime()) {
+		return false, nil
+	}
+	if coverInfo, err = os.Stat(filepath.Join(filepath.Dir(j.src), coverFile)); errors.Is(err, fs.ErrNotExist) {
+		return true, nil
+	} else if err != nil {
+		return false, err
+	}
+	return !dstInfo.ModTime().Before(coverInfo.ModTime()), nil
 }

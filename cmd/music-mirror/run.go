@@ -36,6 +36,9 @@ func process(ctx context.Context, j job) (err error) {
 		if tags, err = readFLAC(j.src); err != nil {
 			return err
 		}
+		if err = useFolderCover(&tags, j.src); err != nil {
+			return err
+		}
 		if err = encode(ctx, j.src, part); err != nil {
 			return err
 		}
@@ -44,6 +47,9 @@ func process(ctx context.Context, j job) (err error) {
 		}
 	case kindCopy:
 		if tags, err = readMP3(j.src); err != nil {
+			return err
+		}
+		if err = useFolderCover(&tags, j.src); err != nil {
 			return err
 		}
 		if err = copyFile(j.src, part); err != nil {
@@ -56,6 +62,16 @@ func process(ctx context.Context, j job) (err error) {
 		return errUnknownKind
 	}
 	return os.Rename(part, j.dst)
+}
+
+// useFolderCover swaps the track's own cover for its album's cover.jpg, if it has one
+func useFolderCover(tags *trackTags, src string) (err error) {
+	var c *cover
+	if c, err = folderCover(filepath.Dir(src)); err != nil || c == nil {
+		return err
+	}
+	tags.Cover = c
+	return nil
 }
 
 // copyFile copies src to dst, creating or truncating dst.

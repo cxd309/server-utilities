@@ -67,4 +67,11 @@ func TestUpToDate(t *testing.T) {
 	done, err = upToDate(j)
 	require.NoError(t, err)
 	assert.False(t, done, "src changed after dst was made")
+
+	require.NoError(t, os.Chtimes(j.src, past, past))
+	touch(t, dir, coverFile)
+	require.NoError(t, os.Chtimes(filepath.Join(dir, coverFile), future, future))
+	done, err = upToDate(j)
+	require.NoError(t, err)
+	assert.False(t, done, "cover.jpg changed after dst was made")
 }

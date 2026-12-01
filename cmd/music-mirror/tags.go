@@ -12,7 +12,7 @@ type trackTags struct {
 	Year                                               string // four digits, original release where known
 	Track, Disc                                        string // "n" or "n/total"
 	Compilation                                        bool
-	Cover                                              *cover // embedded art, nil for none
+	Cover                                              *cover // the album's cover.jpg, or else the embedded art. nil for none
 }
 
 // cover is an embedded picture: the front cover, as Picard embeds it
